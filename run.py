@@ -1,0 +1,85 @@
+"""Main entry point for the Telegram bot."""
+
+import logging
+import sys
+from pathlib import Path
+
+# Add backend to path
+sys.path.insert(0, str(Path(__file__).parent / "backend"))
+
+from app.telegram.bot import create_bot
+from app.utils.config import Config, ConfigError
+
+
+# Configure logging
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s - %(name)s - %(levelname)s - %(message)s",
+    handlers=[
+        logging.FileHandler("bot.log", encoding="utf-8"),
+        logging.StreamHandler(),
+    ],
+)
+
+logger = logging.getLogger(__name__)
+
+
+def main() -> None:
+    """Run the Telegram bot."""
+    try:
+        logger.info("=" * 60)
+        logger.info("Starting Practical File Generator Telegram Bot")
+        logger.info("=" * 60)
+
+        logger.info("Loading configuration...")
+        config = Config()
+
+        if not config.validate():
+            logger.error("Configuration validation failed!")
+            sys.exit(1)
+
+        logger.info("Configuration loaded successfully")
+
+        logger.info("Initializing bot...")
+        bot = create_bot(config)
+        app = bot.create_app()
+
+        logger.info("Bot initialized successfully")
+        logger.info("Bot is ready to accept connections")
+        logger.info("-" * 60)
+
+        # python-telegram-bot manages its own event loop for polling.
+        logger.info("Bot is running. Press Ctrl+C to stop.")
+        app.run_polling(
+            allowed_updates=[
+                "message",
+                "callback_query",
+            ]
+        )
+
+    except ConfigError as e:
+        logger.error(f"Configuration Error: {e}")
+        logger.info("\nPlease set up your .env file:")
+        logger.info("   BOT_TOKEN=your_telegram_bot_token")
+        logger.info("   GROQ_API_KEY=your_groq_api_key")
+        sys.exit(1)
+
+    except KeyboardInterrupt:
+        logger.info("Bot stopped by user")
+        sys.exit(0)
+
+    except Exception as e:
+        logger.error(f"Fatal error: {e}", exc_info=True)
+        sys.exit(1)
+
+    finally:
+        logger.info("Bot shutdown complete")
+        logger.info("=" * 60)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except KeyboardInterrupt:
+        logger.info("Interrupted by user")
+        sys.exit(0)
