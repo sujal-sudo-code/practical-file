@@ -48,7 +48,14 @@ def main() -> None:
         logger.info("Bot is ready to accept connections")
         logger.info("-" * 60)
 
-        # python-telegram-bot manages its own event loop for polling.
+        # python-telegram-bot manages its own event loop for polling but requires an explicitly set one in Python 3.14+
+        import asyncio
+        try:
+            loop = asyncio.get_running_loop()
+        except RuntimeError:
+            loop = asyncio.new_event_loop()
+            asyncio.set_event_loop(loop)
+
         logger.info("Bot is running. Press Ctrl+C to stop.")
         app.run_polling(
             allowed_updates=[
