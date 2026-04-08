@@ -1,7 +1,10 @@
 """Main entry point for the Telegram bot."""
 
 import logging
+import os
 import sys
+import threading
+from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
 
 # Add backend to path
@@ -24,12 +27,45 @@ logging.basicConfig(
 logger = logging.getLogger(__name__)
 
 
+# ---------------------------------------------------------------------------
+# Minimal HTTP health-check server
+# Render (and similar PaaS) requires at least one open port for Web Services.
+# We bind to $PORT so the port-scanner succeeds while the bot polls Telegram.
+# ---------------------------------------------------------------------------
+
+class _HealthHandler(BaseHTTPRequestHandler):
+    """Serves a simple 200 OK for any GET request."""
+
+    def do_GET(self) -> None:  # noqa: N802
+        body = b"OK"
+        self.send_response(200)
+        self.send_header("Content-Type", "text/plain")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, fmt: str, *args) -> None:  # silence access logs
+        pass
+
+
+def _start_health_server() -> None:
+    """Start the health-check HTTP server in a background daemon thread."""
+    port = int(os.environ.get("PORT", 10000))
+    server = HTTPServer(("0.0.0.0", port), _HealthHandler)
+    logger.info(f"Health-check server listening on port {port}")
+    server.serve_forever()
+
+
 def main() -> None:
     """Run the Telegram bot."""
     try:
         logger.info("=" * 60)
         logger.info("Starting Practical File Generator Telegram Bot")
         logger.info("=" * 60)
+
+        # Start health-check server so Render's port scanner is satisfied.
+        health_thread = threading.Thread(target=_start_health_server, daemon=True)
+        health_thread.start()
 
         logger.info("Loading configuration...")
         config = Config()
@@ -48,7 +84,8 @@ def main() -> None:
         logger.info("Bot is ready to accept connections")
         logger.info("-" * 60)
 
-        # python-telegram-bot manages its own event loop for polling but requires an explicitly set one in Python 3.14+
+        # python-telegram-bot manages its own event loop; set one explicitly
+        # for Python 3.14+ compatibility.
         import asyncio
         try:
             loop = asyncio.get_running_loop()
@@ -90,3 +127,4 @@ if __name__ == "__main__":
     except KeyboardInterrupt:
         logger.info("Interrupted by user")
         sys.exit(0)
+

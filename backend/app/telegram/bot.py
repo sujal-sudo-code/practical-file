@@ -351,40 +351,56 @@ class TelegramBot:
                     caption=BOT_MESSAGES["generated_success"],
                 )
 
-            # Generate and Send PDF
-            import asyncio
-            import sys
-            import subprocess
+            # Generate and Send PDF (Windows only — docx2pdf requires MS Word or LibreOffice)
+            import platform
             import os
-            
+
             pdf_path = file_path.replace(".docx", ".pdf")
-            try:
-                process = await asyncio.create_subprocess_exec(
-                    sys.executable, "-m", "docx2pdf", file_path, pdf_path,
-                    stdout=subprocess.PIPE,
-                    stderr=subprocess.PIPE
-                )
-                await process.communicate()
-                
-                if Path(pdf_path).exists():
-                    with open(pdf_path, "rb") as pdf_file:
-                        await update.message.reply_document(
-                            document=pdf_file,
-                            filename=Path(pdf_path).name,
-                            caption="Here is the PDF version.",
-                        )
-                else:
-                    logger.error(f"PDF generation failed, file not found: {pdf_path}")
-            except Exception as pdf_err:
-                logger.error(f"PDF conversion error: {str(pdf_err)}")
-            finally:
+            if platform.system() == "Windows":
+                import asyncio as _asyncio
+                import subprocess
+                import sys
                 try:
-                    if Path(file_path).exists():
-                        os.remove(file_path)
+                    process = await _asyncio.create_subprocess_exec(
+                        sys.executable, "-m", "docx2pdf", file_path, pdf_path,
+                        stdout=subprocess.PIPE,
+                        stderr=subprocess.PIPE,
+                    )
+                    await process.communicate()
+
                     if Path(pdf_path).exists():
-                        os.remove(pdf_path)
-                except Exception as cleanup_err:
-                    logger.error(f"Failed to cleanup output files: {str(cleanup_err)}")
+                        with open(pdf_path, "rb") as pdf_file:
+                            await update.message.reply_document(
+                                document=pdf_file,
+                                filename=Path(pdf_path).name,
+                                caption="Here is the PDF version. 📄",
+                            )
+                    else:
+                        logger.error(f"PDF generation failed, file not found: {pdf_path}")
+                        await update.message.reply_text(
+                            "⚠️ PDF conversion failed. The DOCX file above is your report."
+                        )
+                except Exception as pdf_err:
+                    logger.error(f"PDF conversion error: {pdf_err}")
+                    await update.message.reply_text(
+                        "⚠️ PDF conversion failed. The DOCX file above is your report."
+                    )
+            else:
+                # Linux/cloud environment — docx2pdf not available without LibreOffice
+                logger.info("PDF generation skipped: not supported on this platform (Linux)")
+                await update.message.reply_text(
+                    "ℹ️ PDF export is not available on this server. "
+                    "You can convert the DOCX to PDF using Word, LibreOffice, or any free online converter."
+                )
+
+            # Cleanup output files
+            try:
+                if Path(file_path).exists():
+                    os.remove(file_path)
+                if Path(pdf_path).exists():
+                    os.remove(pdf_path)
+            except Exception as cleanup_err:
+                logger.error(f"Failed to cleanup output files: {cleanup_err}")
 
             logger.info(f"Generated and sent document for user {user_id}")
 
