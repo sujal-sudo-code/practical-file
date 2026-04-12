@@ -56,6 +56,37 @@ def _start_health_server() -> None:
     server.serve_forever()
 
 
+def _keep_alive() -> None:
+    """Periodically ping the external URL to prevent Render from pausing the service."""
+    import time
+    import urllib.request
+    import urllib.error
+    
+    # Render automatically sets RENDER_EXTERNAL_URL for web services
+    external_url = os.environ.get("RENDER_EXTERNAL_URL") or os.environ.get("KEEP_ALIVE_URL")
+    
+    if not external_url:
+        logger.info("No RENDER_EXTERNAL_URL found, skipping keep-alive ping.")
+        return
+        
+    logger.info(f"Starting keep-alive ping to {external_url} every 14 minutes")
+    
+    while True:
+        try:
+            # Sleep 14 minutes (Render pauses after 15 minutes of inactivity)
+            time.sleep(14 * 60)
+            
+            logger.info("Sending keep-alive ping to prevent Render pause...")
+            req = urllib.request.Request(external_url, headers={'User-Agent': 'KeepAlive/1.0'})
+            with urllib.request.urlopen(req, timeout=10) as response:
+                logger.info(f"Keep-alive ping successful: {response.status}")
+                
+        except urllib.error.URLError as e:
+            logger.warning(f"Keep-alive ping failed: {e}")
+        except Exception as e:
+            logger.warning(f"Unexpected error in keep-alive ping: {e}")
+
+
 def main() -> None:
     """Run the Telegram bot."""
     try:
@@ -66,6 +97,10 @@ def main() -> None:
         # Start health-check server so Render's port scanner is satisfied.
         health_thread = threading.Thread(target=_start_health_server, daemon=True)
         health_thread.start()
+
+        # Start keep-alive thread to prevent Render from sleeping
+        keep_alive_thread = threading.Thread(target=_keep_alive, daemon=True)
+        keep_alive_thread.start()
 
         logger.info("Loading configuration...")
         config = Config()
